@@ -1,4 +1,5 @@
 import base64
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 
 from google.oauth2.credentials import Credentials
@@ -83,10 +84,14 @@ def list_recent_message_ids(service: Resource, days: int) -> list[str]:
     return message_ids
 
 
-def fetch_message(service: Resource, message_id: str) -> tuple[str, str, str]:
-    """Returns (thread_id, subject, body_text)."""
+def fetch_message(service: Resource, message_id: str) -> tuple[str, str, str, datetime]:
+    """Returns (thread_id, subject, body_text, received_at)."""
     msg = service.users().messages().get(userId="me", id=message_id, format="full").execute()
     payload = msg["payload"]
     subject = _get_header(payload, "Subject")
     body_text = _extract_text(payload)
-    return msg["threadId"], subject, body_text
+    # internalDate (epoch ms, set by Gmail on receipt) is a reliable anchor
+    # for the extraction model - the From/Date header can be missing, spoofed,
+    # or in an unparsable format, unlike this server-assigned value.
+    received_at = datetime.fromtimestamp(int(msg["internalDate"]) / 1000, tz=UTC)
+    return msg["threadId"], subject, body_text, received_at

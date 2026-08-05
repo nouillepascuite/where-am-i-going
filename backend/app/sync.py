@@ -118,8 +118,8 @@ def sync_user(user_id: UUID, refresh_token: str) -> dict:
 
     for message_id in to_process:
         try:
-            thread_id, subject, body_text = fetch_message(service, message_id)
-            extraction = extract_bookings(subject, body_text, known_categories)
+            thread_id, subject, body_text, received_at = fetch_message(service, message_id)
+            extraction = extract_bookings(subject, body_text, known_categories, received_at)
         except Exception:  # noqa: BLE001 - one bad email must not abort the whole sync
             mark_processed(user_id, message_id, "error")
             errors += 1
