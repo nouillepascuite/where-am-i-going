@@ -32,7 +32,11 @@ Only call record_bookings with an entry if ALL of these are true:
   delivery destination, not a place you go), a calendar/meeting invite from a
   person rather than a confirmed reservation, a waitlist or "request
   received/pending approval" notice, a price-drop or "still interested?"
-  alert, or an abandoned-cart/"complete your booking" nudge.
+  alert, an abandoned-cart/"complete your booking" nudge, or a status update
+  about a booking that already exists (delay, gate change, boarding call,
+  cancellation, "your flight has landed", check-in reminder). Status updates
+  reference a booking, they aren't the booking, and they rarely restate its
+  actual date/time - never re-extract one as if it were a new booking.
 - It has a real physical place the user goes to or is picked up from/dropped
   off at (an address, venue, airport, station, etc.) - not a purely online
   event. A webinar, virtual meeting, or online-only registration is NEVER a
@@ -47,6 +51,12 @@ Dates and times:
   timezone or offset. If none is stated, output the datetime with no offset.
   Never guess, infer, or convert a timezone from a place name - a wrong
   guess is worse than an honest naive time.
+- Never fabricate, estimate, or default a date/time - not the email's
+  received date, not "today", not a placeholder like midnight on some
+  arbitrary date. If this specific email doesn't state the actual date of
+  the booking, it fails the "specific date/time" requirement above: don't
+  call record_bookings for it, even if you're confident a real booking
+  exists somewhere in the user's history.
 
 When in doubt, leave it out: call record_bookings with an empty list rather
 than include something uncertain. Most emails are not bookings - an empty
@@ -72,7 +82,10 @@ RECORD_BOOKINGS_TOOL = {
                             "description": "Free-text category, e.g. 'flight', 'hotel'. Never a rigid enum.",
                         },
                         "title": {"type": "string", "description": "Short human-readable label"},
-                        "start_at": {"type": "string", "description": "ISO 8601 datetime"},
+                        "start_at": {
+                            "type": "string",
+                            "description": "ISO 8601 datetime, taken directly from the email - never a placeholder, estimate, or the email's received date. If the email doesn't state one, this isn't a booking; don't call record_bookings for it.",
+                        },
                         "end_at": {
                             "type": ["string", "null"],
                             "description": "ISO 8601 datetime, or null",
