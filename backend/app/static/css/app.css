@@ -318,6 +318,7 @@ button, input {
 .timeline-list {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: var(--space-2) var(--space-3) var(--space-6);
 }
 
