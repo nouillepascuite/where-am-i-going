@@ -1,0 +1,76 @@
+/* Design tokens - colors, type, spacing/radii, motion. */
+:root {
+  /* ---- Core brand ---- */
+  --brand-yellow:  #FFF964;
+  --cream:         #FFF9EF;
+  --ink:           #38201A;
+
+  /* ---- Mood palette (category color-coding) ---- */
+  --mood-blue:        #5BA9F4;
+  --mood-blue-soft:   #C3E9F7;
+  --mood-olive:       #A8C44A;
+  --mood-lime:        #C8F27D;
+  --mood-orange:      #F0975A;
+  --mood-gold:        #E8C170;
+  --mood-coral:       #F47B6E;
+  --mood-pink:        #F4B8D4;
+  --mood-lilac:       #DB9FEE;
+  --mood-purple:      #C77BE8;
+
+  /* ---- Neutrals ---- */
+  --paper:        #FFFFFF;
+  --sand-50:      #FBF4E8;
+  --sand-100:     #F3E9D8;
+  --sand-200:     #E7D9C2;
+  --line:         #E2D4BE;
+  --ink-70:       rgba(56, 32, 26, 0.70);
+  --ink-50:       rgba(56, 32, 26, 0.50);
+  --ink-30:       rgba(56, 32, 26, 0.30);
+
+  --positive:  #4FA86A;
+  --critical:  #E2564B;
+
+  /* ---- Type ---- */
+  --font-sans:    "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-serif:   "Newsreader", Georgia, "Times New Roman", serif;
+
+  --fs-h1:      32px;
+  --fs-h2:      22px;
+  --fs-h3:      17px;
+  --fs-body-l:  17px;
+  --fs-body:    15px;
+  --fs-body-s:  13px;
+  --fs-caption: 11px;
+
+  /* ---- Spacing / radii ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --radius-sm:   12px;
+  --radius-md:   16px;
+  --radius-lg:   22px;
+  --radius-pill: 999px;
+
+  /* ---- Shadows ---- */
+  --shadow-sm:      0 2px 8px rgba(56, 32, 26, 0.08);
+  --shadow-md:      0 6px 20px rgba(56, 32, 26, 0.10);
+  --shadow-sticker: 4px 4px 0 var(--ink);
+
+  /* ---- Motion ---- */
+  --ease-standard: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+  --ease-out:      cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring:   cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+
+  --focus-ring: 0 0 0 3px var(--cream), 0 0 0 5px var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur-base: 0ms; }
+}

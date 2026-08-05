@@ -1,38 +1,183 @@
 {% extends "base.html" %}
 
-{% block content %}
-  <h1>Where am I going?</h1>
-  {% if user %}
-    <p>Signed in as {{ user.email }}.</p>
-    <p><a href="/auth/logout">Sign out</a></p>
+{% macro booking_row(booking) %}
+  <button
+    class="booking-row"
+    type="button"
+    data-booking-id="{{ booking.id }}"
+    data-lat="{{ booking.lat if booking.lat is not none else '' }}"
+    data-lng="{{ booking.lng if booking.lng is not none else '' }}"
+    data-title="{{ booking.title }}"
+    data-category="{{ booking.category }}"
+    data-icon="{{ icon_for(booking.category) }}"
+    data-color="{{ color_for(booking.category) }}"
+    data-location="{{ booking.location_name or '' }}"
+    data-start="{{ booking.start_at.isoformat() }}"
+    data-end="{{ booking.end_at.isoformat() if booking.end_at else '' }}"
+    data-confirmation="{{ booking.confirmation_code or '' }}"
+    data-email-id="{{ booking.source_email_id }}"
+    aria-selected="false"
+  >
+    <span class="date-col">
+      <span class="day">{{ booking.start_at.strftime("%d") }}</span>
+      <span class="mon">{{ booking.start_at.strftime("%b") }}</span>
+    </span>
+    <span class="icon-col" style="background: {{ color_for(booking.category) }};">
+      <i class="ph-bold {{ icon_for(booking.category) }}"></i>
+    </span>
+    <span class="info-col">
+      <span class="kind">{{ booking.category }}</span>
+      <span class="title">{{ booking.title }}</span>
+      <span class="meta">{{ booking.start_at.strftime("%H:%M") }}{% if booking.location_name %} · {{ booking.location_name }}{% endif %}</span>
+    </span>
+    <i class="ph-bold ph-caret-right caret"></i>
+  </button>
+{% endmacro %}
 
-    {% if bookings %}
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Category</th>
-            <th>Title</th>
-            <th>Location</th>
-            <th>Confirmation</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for booking in bookings %}
-            <tr>
-              <td>{{ booking.start_at.strftime("%Y-%m-%d %H:%M") }}</td>
-              <td>{{ booking.category }}</td>
-              <td>{{ booking.title }}</td>
-              <td>{{ booking.location_name or "" }}</td>
-              <td>{{ booking.confirmation_code or "" }}</td>
-            </tr>
+{% block content %}
+{% if not user %}
+  <div class="signin-page">
+    <div class="brand-mark"><i class="ph-bold ph-map-pin-line"></i></div>
+    <h1>Where am I going?</h1>
+    <p>Sign in with Google to read your booking confirmations from Gmail and see them on a timeline and map.</p>
+    <a class="btn btn-inverse" href="/auth/login">Sign in with Google</a>
+  </div>
+{% else %}
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark"><i class="ph-bold ph-map-pin-line"></i></div>
+        <div>
+          <div class="brand-name">Where am I going</div>
+          <div class="brand-tagline">Booked, from your inbox</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="sync-status"><span class="dot"></span><span id="sync-label">{{ last_synced_label }}</span></div>
+        <button class="icon-btn" id="sync-btn" type="button" aria-label="Sync Gmail now">
+          <i class="ph-bold ph-arrows-clockwise"></i>
+        </button>
+        <div class="user-summary">
+          <span class="email">{{ user.email }}</span>
+          <a href="/auth/logout">Sign out</a>
+          <div class="avatar">{{ user.email[0]|upper }}</div>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <section class="timeline-panel" id="timeline-panel">
+        <div class="timeline-header">
+          <div class="title-row">
+            <h1>Your timeline</h1>
+            <span class="count">{{ trips|length }} trip{{ "s" if trips|length != 1 else "" }} · {{ bookings_count }} booking{{ "s" if bookings_count != 1 else "" }}</span>
+          </div>
+          <div class="search-field">
+            <i class="ph-bold ph-magnifying-glass"></i>
+            <input type="text" id="search-input" placeholder="Search bookings, places…" />
+          </div>
+          <div class="chip-row" id="category-chips">
+            <button class="chip" type="button" data-category="" aria-pressed="true">All</button>
+            {% for category in categories %}
+              <button class="chip" type="button" data-category="{{ category }}" aria-pressed="false">{{ category }}</button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="timeline-list" id="timeline-list">
+          {% if not trips %}
+            <div class="timeline-empty">
+              <i class="ph-bold ph-suitcase-rolling"></i>
+              <p>No bookings yet. Run a sync to fetch some from your inbox.</p>
+            </div>
+          {% endif %}
+          {% for trip in trips %}
+            <section class="trip-section">
+              <div class="trip-header">
+                <div style="flex: 1;">
+                  <div class="trip-label">{{ trip.label }}</div>
+                  <div class="trip-subtitle">{{ trip.subtitle }}</div>
+                </div>
+                <span class="trip-tag {{ trip.tag }}">{{ trip.tag|capitalize }}</span>
+              </div>
+              <div class="trip-bookings">
+                {% for booking in trip.bookings %}
+                  {{ booking_row(booking) }}
+                {% endfor %}
+              </div>
+            </section>
           {% endfor %}
-        </tbody>
-      </table>
-    {% else %}
-      <p>No bookings found yet. Run a sync to fetch some.</p>
-    {% endif %}
-  {% else %}
-    <p><a href="/auth/login">Sign in with Google</a></p>
+        </div>
+      </section>
+
+      <section class="map-panel" id="map-panel">
+        <div id="map-canvas"></div>
+        <div class="map-note" id="map-note" hidden></div>
+        {% if not mapbox_token %}
+          <div class="map-placeholder" id="map-placeholder">
+            <i class="ph-bold ph-map-trifold"></i>
+            <p>The map needs a Mapbox token. Add <code>MAPBOX_TOKEN</code> to your environment to see a basemap here.</p>
+          </div>
+        {% endif %}
+
+        <div class="detail-panel" id="detail-panel" hidden>
+          <div class="detail-accent" id="detail-accent"></div>
+          <div class="detail-body">
+            <div class="detail-top">
+              <span class="kind-badge" id="detail-kind-badge">
+                <i class="ph-bold" id="detail-icon"></i>
+                <span id="detail-kind"></span>
+              </span>
+              <button class="close-btn" id="detail-close" type="button" aria-label="Close">
+                <i class="ph-bold ph-x"></i>
+              </button>
+            </div>
+            <h2 id="detail-title"></h2>
+            <div class="detail-facts">
+              <div class="fact">
+                <i class="ph-bold ph-calendar-blank"></i>
+                <div><div class="fact-label">When</div><div class="fact-value" id="detail-when"></div></div>
+              </div>
+              <div class="fact" id="detail-where-row">
+                <i class="ph-bold ph-map-pin"></i>
+                <div><div class="fact-label">Where</div><div class="fact-value" id="detail-where"></div></div>
+              </div>
+              <div class="fact" id="detail-ref-row">
+                <i class="ph-bold ph-seal-check"></i>
+                <div><div class="fact-label">Confirmation</div><div class="fact-value" id="detail-ref"></div></div>
+              </div>
+            </div>
+            <div class="detail-note"><i class="ph-bold ph-sparkle"></i><span>Detected from your Gmail.</span></div>
+            <div class="detail-actions">
+              <a class="btn btn-secondary btn-sm" id="detail-view-email" href="#" target="_blank" rel="noopener">
+                <i class="ph-bold ph-envelope-simple"></i> View email
+              </a>
+              <a class="btn btn-primary btn-sm" id="detail-add-calendar" href="#" target="_blank" rel="noopener">
+                <i class="ph-bold ph-calendar-plus"></i> Add to calendar
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <nav class="view-tabs" id="view-tabs">
+      <button type="button" data-view="timeline" aria-selected="true">
+        <i class="ph-bold ph-list-checks"></i><br />Timeline
+      </button>
+      <button type="button" data-view="map" aria-selected="false">
+        <i class="ph-bold ph-globe-hemisphere-west"></i><br />Map
+      </button>
+    </nav>
+  </div>
+
+  {% if mapbox_token %}
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
   {% endif %}
+  <script>
+    window.WAIG = { mapboxToken: {{ mapbox_token|tojson }} };
+  </script>
+  <script src="/static/js/app.js"></script>
+{% endif %}
 {% endblock %}
