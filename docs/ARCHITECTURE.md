@@ -156,7 +156,7 @@ These are fake data, illustrating that three very different booking types share 
 One sync cycle loops over every user with a stored Gmail refresh token, and for each does:
 
 1. Scheduler wakes (see §8).
-2. For each user with a valid `oauth_tokens` row: search that user's Gmail for messages in a bounded recent window (see §10 — date-bounded search, not the History API).
+2. For each user with a valid `oauth_tokens` row: search that user's Gmail for messages from the **last 30 days** (see §10 — date-bounded search, not the History API). Deliberately not the full mailbox — bookings older than 30 days aren't useful for a forward-looking timeline, and it keeps each sync cheap regardless of mailbox size or history.
 3. Skip any message ID already present in `processed_messages` for that user.
 4. Fetch the full message body for the rest.
 5. Call Anthropic with the tool-use extraction schema (§4).
@@ -232,7 +232,7 @@ Logged-out visitors hit a simple sign-in page (a single "Sign in with Google" li
 
 ## 8. Scheduler behavior (target — not built in the scaffolding milestone)
 
-An `AsyncIOScheduler` (APScheduler) starts inside FastAPI's startup hook and runs the sync flow (§3) on an interval controlled by a `SYNC_INTERVAL_MINUTES` env var, looping over all users with a stored refresh token. There's no separate worker process — it's the same Railway service as the API. Because dedupe is backed by `processed_messages` in Postgres rather than in-memory state, a restart or redeploy simply resumes on the next tick with nothing lost.
+An `AsyncIOScheduler` (APScheduler) starts inside FastAPI's startup hook, runs the sync flow (§3) once immediately, then every 12 hours after that (twice a day) — looping over all users with a stored refresh token. There's no separate worker process — it's the same Railway service as the API. Because dedupe is backed by `processed_messages` in Postgres rather than in-memory state, a restart or redeploy simply resumes the cadence with nothing lost or double-processed.
 
 ## 9. Deployment shape on Railway
 

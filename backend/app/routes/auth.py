@@ -16,6 +16,7 @@ from app.auth import (
 router = APIRouter(prefix="/auth")
 
 STATE_COOKIE_NAME = "oauth_state"
+CODE_VERIFIER_COOKIE_NAME = "oauth_code_verifier"
 
 
 @router.get("/login")
@@ -29,24 +30,25 @@ def login(request: Request):
         state=state,
     )
     response = RedirectResponse(auth_url)
-    response.set_cookie(
-        STATE_COOKIE_NAME,
-        state,
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        max_age=600,
-    )
+    cookie_kwargs = {
+        "httponly": True,
+        "samesite": "lax",
+        "secure": request.url.scheme == "https",
+        "max_age": 600,
+    }
+    response.set_cookie(STATE_COOKIE_NAME, state, **cookie_kwargs)
+    response.set_cookie(CODE_VERIFIER_COOKIE_NAME, flow.code_verifier, **cookie_kwargs)
     return response
 
 
 @router.get("/callback")
 def callback(request: Request, code: str, state: str):
     expected_state = request.cookies.get(STATE_COOKIE_NAME)
-    if not expected_state or expected_state != state:
+    code_verifier = request.cookies.get(CODE_VERIFIER_COOKIE_NAME)
+    if not expected_state or expected_state != state or not code_verifier:
         raise HTTPException(400, "Invalid OAuth state")
 
-    flow = build_flow()
+    flow = build_flow(code_verifier=code_verifier)
     flow.fetch_token(code=code)
     credentials = flow.credentials
 
@@ -60,6 +62,7 @@ def callback(request: Request, code: str, state: str):
 
     response = RedirectResponse("/")
     response.delete_cookie(STATE_COOKIE_NAME)
+    response.delete_cookie(CODE_VERIFIER_COOKIE_NAME)
     response.set_cookie(
         SESSION_COOKIE_NAME,
         str(session_id),

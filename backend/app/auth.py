@@ -19,7 +19,7 @@ SCOPES = [
 ]
 
 
-def build_flow() -> Flow:
+def build_flow(code_verifier: str | None = None) -> Flow:
     return Flow.from_client_config(
         {
             "web": {
@@ -31,6 +31,7 @@ def build_flow() -> Flow:
         },
         scopes=SCOPES,
         redirect_uri=f"{settings.app_base_url}/auth/callback",
+        code_verifier=code_verifier,
     )
 
 
