@@ -32,7 +32,8 @@ Don't refactor code I didn't ask you to touch.
 Don't create files that aren't needed for the task at hand.
 Don't scaffold ahead of what I've asked for.
 Commands
-<!-- fill in once the project is scaffolded -->
+Backend (from backend/): railway run uvicorn app.main:app --reload — run the dev server
+ruff format app && ruff check app — format and lint
 Avoid
 Abstractions for problems I don't have yet.
 Docker or CI until I ask. Railway builds from the repo.
