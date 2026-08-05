@@ -61,9 +61,14 @@ def mark_processed(user_id: UUID, message_id: str, outcome: str) -> None:
         conn.commit()
 
 
-def insert_booking(
+def upsert_booking(
     user_id: UUID, source_email_id: str, source_thread_id: str, booking: BookingExtraction
 ) -> None:
+    # Same confirmation_code for this user = same underlying booking, even
+    # if a different email (confirmation vs. reminder vs. receipt) produced
+    # it - update the existing row rather than creating a duplicate. Bookings
+    # with no confirmation_code (e.g. webinars) always insert as new, since
+    # the partial unique index doesn't cover NULLs.
     with psycopg.connect(settings.database_url) as conn:
         conn.execute(
             """
@@ -72,6 +77,17 @@ def insert_booking(
                 confirmation_code, source_email_id, source_thread_id, raw_payload
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (user_id, confirmation_code) WHERE confirmation_code IS NOT NULL
+            DO UPDATE SET
+                category = EXCLUDED.category,
+                title = EXCLUDED.title,
+                start_at = EXCLUDED.start_at,
+                end_at = EXCLUDED.end_at,
+                location_name = EXCLUDED.location_name,
+                source_email_id = EXCLUDED.source_email_id,
+                source_thread_id = EXCLUDED.source_thread_id,
+                raw_payload = EXCLUDED.raw_payload,
+                updated_at = now()
             """,
             (
                 user_id,
@@ -114,7 +130,7 @@ def sync_user(user_id: UUID, refresh_token: str) -> dict:
             continue
 
         for booking in extraction.bookings:
-            insert_booking(user_id, message_id, thread_id, booking)
+            upsert_booking(user_id, message_id, thread_id, booking)
             known_categories.add(booking.category)
             bookings_found += 1
         mark_processed(user_id, message_id, "booking_found")
