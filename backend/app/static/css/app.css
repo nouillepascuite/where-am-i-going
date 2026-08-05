@@ -4,6 +4,8 @@
 
 html, body {
   margin: 0;
+  height: 100%;
+  overflow: hidden;
   background: var(--cream);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -255,10 +257,20 @@ button, input {
 /* Body layout                                                        */
 /* ---------------------------------------------------------------- */
 
+.app-shell {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .app-body {
   display: grid;
   grid-template-columns: 420px 1fr;
-  min-height: calc(100vh - 61px);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .timeline-panel {
@@ -594,7 +606,7 @@ button, input {
   .view-tabs { display: flex; }
   .timeline-panel, .map-panel {
     border-right: none;
-    min-height: calc(100vh - 61px - 49px);
+    height: 100%;
   }
   .timeline-panel[hidden], .map-panel[hidden] { display: none; }
   .detail-panel {
