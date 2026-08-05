@@ -10,7 +10,7 @@ Multi-user, for a small circle of people I know — not a public product. Users 
 
 Deployed on Railway.
 
-Status: backend scaffolded and deployed to Railway (FastAPI, server-rendered, single service + Postgres addon). Data model not yet built. Architecture is still being validated — see docs/ARCHITECTURE.md for the working plan, but treat it as a proposal, not a spec.
+Status: backend scaffolded and deployed to Railway (FastAPI, server-rendered, single service + Postgres addon). Multi-user data model applied (users, bookings, processed_messages, oauth_tokens, sessions). No auth flow, extraction, or UI built yet. Architecture is still being validated — see docs/ARCHITECTURE.md for the working plan, but treat it as a proposal, not a spec.
 
 Stack
 
@@ -35,7 +35,8 @@ Don't refactor code I didn't ask you to touch.
 Don't create files that aren't needed for the task at hand.
 Don't scaffold ahead of what I've asked for.
 Commands
-Backend (from backend/): railway run uvicorn app.main:app --reload — run the dev server
+Backend (from backend/): uvicorn app.main:app --reload — run the dev server (DATABASE_URL in .env must be the Postgres addon's public URL, not the private railway.internal one — see README)
+python migrate.py — apply any pending migrations in migrations/
 ruff format app && ruff check app — format and lint
 Avoid
 Abstractions for problems I don't have yet.
