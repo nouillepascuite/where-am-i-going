@@ -64,7 +64,7 @@ CREATE TABLE processed_messages (
 );
 ```
 
-And a single-row table persisting the Gmail OAuth refresh token (see §6 for why this lives in Postgres rather than an env var):
+And a single-row table persisting the Gmail OAuth refresh token (see §7 for why this lives in Postgres rather than an env var):
 
 ```sql
 CREATE TABLE oauth_tokens (
@@ -120,8 +120,8 @@ These are fake data, illustrating that three very different booking types share 
 
 One "sync" run does the following:
 
-1. Scheduler wakes (see §7).
-2. Search Gmail for messages in a bounded recent window (see §9 — date-bounded search, not the History API).
+1. Scheduler wakes (see §8).
+2. Search Gmail for messages in a bounded recent window (see §10 — date-bounded search, not the History API).
 3. Skip any message ID already present in `processed_messages`.
 4. Fetch the full message body for the rest.
 5. Call Anthropic with the tool-use extraction schema (§4).
@@ -156,15 +156,14 @@ To discourage the model from inventing near-duplicate categories (`"plane_flight
 
 ## 5. Routes (target — not built in the scaffolding milestone)
 
-Server-rendered pages, plus a small JSON slice for the map/timeline's client-side JS to fetch:
+One main server-rendered page (see §6 for its layout), plus a small JSON slice for its client-side JS to fetch:
 
 | Route | Purpose |
 |---|---|
 | `GET /health` | Liveness + DB connectivity check |
-| `GET /` | Timeline page (server-rendered list of bookings) |
-| `GET /map` | Map page (renders the page shell; booking points fetched client-side) |
-| `GET /api/bookings?from=&to=&category=&q=` | JSON list of bookings, filterable — consumed by the map page's JS |
-| `GET /bookings/{id}` | Single booking detail page |
+| `GET /` | Main view — timeline (left) + map (right), see §6 |
+| `GET /api/bookings?from=&to=&category=&q=` | JSON list of bookings, filterable — consumed by the map's JS to plot points and sync with the timeline |
+| `GET /bookings/{id}` | Single booking detail (also reachable as an expanded state of its timeline card) |
 | `POST /sync/run` | Manually trigger a sync (in addition to the scheduled one) |
 | `GET /sync/status` | Last sync time/outcome |
 | `GET /auth/gmail/status` | Whether Gmail OAuth is connected |
@@ -173,7 +172,15 @@ Server-rendered pages, plus a small JSON slice for the map/timeline's client-sid
 
 `PATCH`/`DELETE /bookings/{id}` (for correcting false positives or bad extractions) is a likely future need, not designed yet.
 
-## 6. Secrets & auth
+## 6. Frontend layout (target)
+
+A single main view, split in two panes:
+
+- **Left — timeline.** A vertical, chronologically-ordered (top to bottom) stack of cards, one per booking. Each card is minimalist — shows the key facts at a glance (what, when, where, confirmation code) — but holds everything for that booking: the full extracted details and any supporting documents (boarding passes, tickets, confirmation attachments — see the open question in §10 on where these actually live).
+- **Right — interactive map.** Plots every booking with a location as a point, positioned in space and, where relevant, in time (e.g. distinguishing "happening now/soon" from later legs of a trip).
+- **The two panes are linked.** Selecting a card on the left highlights/focuses its point on the map; selecting a point on the map highlights/scrolls to its card on the left. Exact interaction (hover vs. click, how multi-day bookings like hotel stays render as a span rather than a point) is left open until this gets built.
+
+## 7. Secrets & auth
 
 | Secret | Where it lives |
 |---|---|
@@ -185,19 +192,20 @@ Server-rendered pages, plus a small JSON slice for the map/timeline's client-sid
 
 The deployed backend has **no access control** right now, by explicit choice — it's a personal tool and the URL isn't advertised. This is worth revisiting given the data involved is real travel details (dates, locations, confirmation codes), but it's not being built in this milestone.
 
-## 7. Scheduler behavior (target — not built in the scaffolding milestone)
+## 8. Scheduler behavior (target — not built in the scaffolding milestone)
 
 An `AsyncIOScheduler` (APScheduler) starts inside FastAPI's startup hook and runs the sync flow (§3) on an interval controlled by a `SYNC_INTERVAL_MINUTES` env var. There's no separate worker process — it's the same Railway service as the API. Because dedupe is backed by `processed_messages` in Postgres rather than in-memory state, a restart or redeploy simply resumes on the next tick with nothing lost.
 
-## 8. Deployment shape on Railway
+## 9. Deployment shape on Railway
 
-- **`backend/`** — the only Railway service. Root Directory `backend`. Nixpacks auto-detects Python. Start command set in the Railway dashboard (not a committed `Procfile` — see §9). Gets `DATABASE_URL` injected automatically from the Postgres addon, plus the env vars from §6 (including `MAPBOX_TOKEN`).
-- **Postgres** — a Railway addon, linked to the backend service.
+- **`backend/`** — the only Railway service (`where-am-i-going` in the `fulfilling-heart` project). Root Directory `backend`. Railway's builder (Railpack) needs a `requirements.txt` to reliably detect and install Python dependencies — a bare `pyproject.toml` alone was silently skipped (no install step ran at all, first deploy failed with `uvicorn: command not found`). Start Command is set in the dashboard, not a committed `Procfile` — that setting isn't exposed via the Railway CLI at all. Gets `DATABASE_URL` from the Postgres addon via an explicit variable reference (`${{Postgres.DATABASE_URL}}`, set with `railway variable set` — it doesn't get wired automatically just by being in the same project), plus the env vars from §7 (including `MAPBOX_TOKEN`).
+- **Postgres** — a Railway addon, linked to the backend service via that variable reference.
 
 Everything under version control is code and config; every credential and the service's public URL are environment variables set in the Railway dashboard, never committed to the repo.
 
-## 9. Open / deferred questions
+## 10. Open / deferred questions
 
+- **Supporting documents storage** — the timeline cards (§6) are meant to hold supporting documents (boarding passes, tickets, confirmation attachments), but nothing in the data model (§2) captures email attachments yet. Options: store a reference and fetch the attachment from Gmail on demand (no extra storage, but slower and depends on the source email still existing/being accessible), vs. download and persist attachments somewhere durable (Postgres `bytea`, fits the "just use Postgres for everything" pattern already in place, vs. introducing object storage as a new dependency). Not decided.
 - **Geocoding call caching** — repeatedly geocoding the same `location_name` string (e.g. the same hotel across a multi-night stay) is wasteful; worth caching by string once this is actually built.
 - **Gmail polling strategy** — date-bounded search vs. the Gmail History API. Defaulting to date-bounded search: simpler, and avoids the History API's `historyId` expiring (~7 days) if the service is down or redeployed for a while. History API can be revisited later as an efficiency optimization.
 - **Manual correction of bookings** — whether `PATCH`/`DELETE /bookings/{id}` is needed for fixing bad extractions, or whether re-running extraction after a prompt tweak is good enough.
