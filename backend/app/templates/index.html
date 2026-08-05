@@ -5,6 +5,33 @@
   {% if user %}
     <p>Signed in as {{ user.email }}.</p>
     <p><a href="/auth/logout">Sign out</a></p>
+
+    {% if bookings %}
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Category</th>
+            <th>Title</th>
+            <th>Location</th>
+            <th>Confirmation</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for booking in bookings %}
+            <tr>
+              <td>{{ booking.start_at.strftime("%Y-%m-%d %H:%M") }}</td>
+              <td>{{ booking.category }}</td>
+              <td>{{ booking.title }}</td>
+              <td>{{ booking.location_name or "" }}</td>
+              <td>{{ booking.confirmation_code or "" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>No bookings found yet. Run a sync to fetch some.</p>
+    {% endif %}
   {% else %}
     <p><a href="/auth/login">Sign in with Google</a></p>
   {% endif %}
