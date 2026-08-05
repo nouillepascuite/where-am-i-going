@@ -8,6 +8,8 @@ dependencies = [
     "pydantic-settings",
     "psycopg[binary]",
     "jinja2",
+    "google-auth",
+    "google-auth-oauthlib",
 ]
 
 [project.optional-dependencies]
