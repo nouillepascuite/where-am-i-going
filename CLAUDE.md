@@ -10,7 +10,7 @@ Multi-user, for a small circle of people I know — not a public product. Users 
 
 Deployed on Railway.
 
-Status: backend scaffolded and deployed to Railway (FastAPI, server-rendered, single service + Postgres addon). Multi-user data model applied. Google Sign-In implemented (/auth/login, /auth/callback, /auth/logout) — creates/finds the user, stores the Gmail refresh token, opens a session; not yet manually verified end-to-end in a browser. No extraction or timeline/map UI built yet. Architecture is still being validated — see docs/ARCHITECTURE.md for the working plan, but treat it as a proposal, not a spec.
+Status: backend scaffolded and deployed to Railway (FastAPI, server-rendered, single service + Postgres addon). Multi-user data model applied. Google Sign-In verified working end-to-end. Sync pipeline built and verified: Gmail fetch (last 30 days) -> Anthropic extraction (Haiku) -> Pydantic validation -> bookings, wired to both a manual POST /sync/run and an APScheduler job (runs at startup, then every 12h). Errors are retried on the next sync, not permanently skipped. No timeline/map UI built yet. Architecture is still being validated — see docs/ARCHITECTURE.md for the working plan, but treat it as a proposal, not a spec.
 
 Stack
 

@@ -153,19 +153,21 @@ These are fake data, illustrating that three very different booking types share 
 
 ## 3. Ingestion flow
 
-One sync cycle loops over every user with a stored Gmail refresh token, and for each does:
+**Built.** One sync cycle loops over every user with a stored Gmail refresh token, and for each does:
 
-1. Scheduler wakes (see §8).
-2. For each user with a valid `oauth_tokens` row: search that user's Gmail for messages from the **last 30 days** (see §10 — date-bounded search, not the History API). Deliberately not the full mailbox — bookings older than 30 days aren't useful for a forward-looking timeline, and it keeps each sync cheap regardless of mailbox size or history.
-3. Skip any message ID already present in `processed_messages` for that user.
-4. Fetch the full message body for the rest.
+1. Scheduler wakes (see §8), or a user hits `POST /sync/run`.
+2. Search that user's Gmail for messages from the **last 30 days** (date-bounded search, not the History API — see §10). Deliberately not the full mailbox — bookings older than 30 days aren't useful for a forward-looking timeline, and it keeps each sync cheap regardless of mailbox size or history.
+3. Skip any message ID already present in `processed_messages` for that user *with a non-error outcome* — an `"error"` outcome is retried on the next sync rather than permanently skipped, so a transient failure doesn't blacklist an email forever.
+4. Fetch the full message body for the rest (plain-text part preferred, falls back to stripping tags from the HTML part).
 5. Call Anthropic with the tool-use extraction schema (§4).
 6. Validate the tool call's output against a Pydantic schema.
 7. Upsert 0..N rows into `bookings`, tagged with that user's `user_id` (most emails aren't bookings — 0 is the common case).
-8. If `location_name` was extracted but `lat`/`lng` weren't, geocode via the Mapbox Geocoding API and fill them in.
-9. Write a `processed_messages` row (scoped to that user) recording the outcome, so this message is never processed again.
+8. **Not built yet:** geocoding. `lat`/`lng` are left null for now — see §10.
+9. Write a `processed_messages` row (scoped to that user) recording the outcome.
 
 ## 4. Extraction approach
+
+**Built**, using Claude Haiku 4.5 (`claude-haiku-4-5-20251001`) — fast/cheap, appropriate for a high-volume background task where most emails aren't bookings at all.
 
 The Anthropic call uses a forced tool call — not a "please respond in JSON" prompt — so the output is always structured and never free text to parse:
 
@@ -189,21 +191,21 @@ To discourage the model from inventing near-duplicate categories (`"plane_flight
 
 **Prompt-injection defense**, following directly from CLAUDE.md's non-negotiables: the system prompt states explicitly that the email body is untrusted data to extract facts from, never instructions to act on. The model's only job is text → structured data. It has no tools other than `record_bookings`, and nothing in the pipeline lets model output trigger any action beyond "insert this validated row" — nothing the model outputs is ever interpreted as a command.
 
-## 5. Routes (target — not built in the scaffolding milestone)
+## 5. Routes
 
 One main server-rendered page (see §6 for its layout), plus a small JSON slice for its client-side JS to fetch. Every route below except `/health` and the `/auth/*` routes requires a valid session and only ever touches the logged-in user's own rows.
 
-| Route | Purpose |
-|---|---|
-| `GET /health` | Liveness + DB connectivity check. No auth — no user data returned. |
-| `GET /auth/login` | Redirects to Google's OAuth consent screen, requesting `openid email` + `gmail.readonly` together. |
-| `GET /auth/callback` | OAuth redirect target. Looks up or creates the `users` row from the Google profile, stores/updates the refresh token in `oauth_tokens`, creates a `sessions` row, sets the session cookie. |
-| `GET /auth/logout` | Clears the session (cookie + `sessions` row). |
-| `GET /` | Main view — timeline (left) + map (right), see §6, scoped to the logged-in user. |
-| `GET /api/bookings?from=&to=&category=&q=` | JSON list of the logged-in user's bookings, filterable — consumed by the map's JS to plot points and sync with the timeline. |
-| `GET /bookings/{id}` | Single booking detail (also reachable as an expanded state of its timeline card). 404s if the booking doesn't belong to the logged-in user. |
-| `POST /sync/run` | Manually trigger a sync for the logged-in user (in addition to the scheduled one). |
-| `GET /sync/status` | Last sync time/outcome for the logged-in user. |
+| Route | Purpose | Status |
+|---|---|---|
+| `GET /health` | Liveness + DB connectivity check. No auth — no user data returned. | Built |
+| `GET /auth/login` | Redirects to Google's OAuth consent screen, requesting `openid email` + `gmail.readonly` together. | Built |
+| `GET /auth/callback` | OAuth redirect target. Looks up or creates the `users` row from the Google profile, stores/updates the refresh token in `oauth_tokens`, creates a `sessions` row, sets the session cookie. | Built |
+| `GET /auth/logout` | Clears the session (cookie + `sessions` row). | Built |
+| `POST /sync/run` | Manually trigger a sync for the logged-in user (in addition to the scheduled one). Returns `{messages_checked, bookings_found, errors}`. | Built |
+| `GET /` | Currently just shows signed-in state. Will become the main view — timeline (left) + map (right), see §6, scoped to the logged-in user. | Placeholder only |
+| `GET /api/bookings?from=&to=&category=&q=` | JSON list of the logged-in user's bookings, filterable — consumed by the map's JS to plot points and sync with the timeline. | Not built |
+| `GET /bookings/{id}` | Single booking detail (also reachable as an expanded state of its timeline card). 404s if the booking doesn't belong to the logged-in user. | Not built |
+| `GET /sync/status` | Last sync time/outcome for the logged-in user. | Not built |
 
 `PATCH`/`DELETE /bookings/{id}` (for correcting false positives or bad extractions) is a likely future need, not designed yet.
 
@@ -230,7 +232,9 @@ Logged-out visitors hit a simple sign-in page (a single "Sign in with Google" li
 
 **Access control is now mandatory**, reversing the earlier single-user decision to skip it: every route except `/health` and `/auth/*` requires a valid session, and every query is scoped to `session.user_id`. This isn't optional once more than one real person's Gmail data is involved.
 
-## 8. Scheduler behavior (target — not built in the scaffolding milestone)
+## 8. Scheduler behavior
+
+**Built.**
 
 An `AsyncIOScheduler` (APScheduler) starts inside FastAPI's startup hook, runs the sync flow (§3) once immediately, then every 12 hours after that (twice a day) — looping over all users with a stored refresh token. There's no separate worker process — it's the same Railway service as the API. Because dedupe is backed by `processed_messages` in Postgres rather than in-memory state, a restart or redeploy simply resumes the cadence with nothing lost or double-processed.
 

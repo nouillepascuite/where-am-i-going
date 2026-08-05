@@ -5,3 +5,6 @@ psycopg[binary]
 jinja2
 google-auth
 google-auth-oauthlib
+google-api-python-client
+anthropic
+apscheduler

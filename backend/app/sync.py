@@ -1,0 +1,131 @@
+from uuid import UUID
+
+import psycopg
+from psycopg.types.json import Json
+
+from app.config import settings
+from app.extraction import BookingExtraction, extract_bookings
+from app.gmail import build_gmail_service, fetch_message, list_recent_message_ids
+
+SYNC_WINDOW_DAYS = 30
+
+
+def get_users_with_gmail_token() -> list[tuple[UUID, str]]:
+    with psycopg.connect(settings.database_url) as conn:
+        rows = conn.execute(
+            "SELECT user_id, refresh_token FROM oauth_tokens WHERE provider = 'gmail'"
+        )
+        return [(row[0], row[1]) for row in rows]
+
+
+def get_refresh_token(user_id: UUID) -> str | None:
+    with psycopg.connect(settings.database_url) as conn:
+        row = conn.execute(
+            "SELECT refresh_token FROM oauth_tokens WHERE user_id = %s AND provider = 'gmail'",
+            (user_id,),
+        ).fetchone()
+        return row[0] if row else None
+
+
+def get_processed_message_ids(user_id: UUID) -> set[str]:
+    # Messages that errored are deliberately excluded, so a transient failure
+    # (rate limit, network blip, bug) gets retried on the next sync instead
+    # of permanently blacklisting that email.
+    with psycopg.connect(settings.database_url) as conn:
+        rows = conn.execute(
+            "SELECT message_id FROM processed_messages WHERE user_id = %s AND outcome != 'error'",
+            (user_id,),
+        )
+        return {row[0] for row in rows}
+
+
+def get_known_categories(user_id: UUID) -> set[str]:
+    with psycopg.connect(settings.database_url) as conn:
+        rows = conn.execute("SELECT DISTINCT category FROM bookings WHERE user_id = %s", (user_id,))
+        return {row[0] for row in rows}
+
+
+def mark_processed(user_id: UUID, message_id: str, outcome: str) -> None:
+    # DO UPDATE (not DO NOTHING): a retried error needs to overwrite the
+    # stale "error" row with whatever the retry actually resulted in.
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            """
+            INSERT INTO processed_messages (user_id, message_id, outcome)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (user_id, message_id)
+            DO UPDATE SET outcome = EXCLUDED.outcome, processed_at = now()
+            """,
+            (user_id, message_id, outcome),
+        )
+        conn.commit()
+
+
+def insert_booking(
+    user_id: UUID, source_email_id: str, source_thread_id: str, booking: BookingExtraction
+) -> None:
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            """
+            INSERT INTO bookings (
+                user_id, category, title, start_at, end_at, location_name,
+                confirmation_code, source_email_id, source_thread_id, raw_payload
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                user_id,
+                booking.category,
+                booking.title,
+                booking.start_at,
+                booking.end_at,
+                booking.location_name,
+                booking.confirmation_code,
+                source_email_id,
+                source_thread_id,
+                Json(booking.details),
+            ),
+        )
+        conn.commit()
+
+
+def sync_user(user_id: UUID, refresh_token: str) -> dict:
+    service = build_gmail_service(refresh_token)
+    already_processed = get_processed_message_ids(user_id)
+    known_categories = get_known_categories(user_id)
+
+    message_ids = list_recent_message_ids(service, days=SYNC_WINDOW_DAYS)
+    to_process = [m for m in message_ids if m not in already_processed]
+
+    bookings_found = 0
+    errors = 0
+
+    for message_id in to_process:
+        try:
+            thread_id, subject, body_text = fetch_message(service, message_id)
+            extraction = extract_bookings(subject, body_text, known_categories)
+        except Exception:  # noqa: BLE001 - one bad email must not abort the whole sync
+            mark_processed(user_id, message_id, "error")
+            errors += 1
+            continue
+
+        if not extraction.bookings:
+            mark_processed(user_id, message_id, "no_booking")
+            continue
+
+        for booking in extraction.bookings:
+            insert_booking(user_id, message_id, thread_id, booking)
+            known_categories.add(booking.category)
+            bookings_found += 1
+        mark_processed(user_id, message_id, "booking_found")
+
+    return {
+        "messages_checked": len(to_process),
+        "bookings_found": bookings_found,
+        "errors": errors,
+    }
+
+
+def sync_all_users() -> None:
+    for user_id, refresh_token in get_users_with_gmail_token():
+        sync_user(user_id, refresh_token)
