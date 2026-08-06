@@ -9,6 +9,36 @@ from app.gmail import build_gmail_service, fetch_message, list_recent_message_id
 
 SYNC_WINDOW_DAYS = 30
 
+# Deliberately blunt, deliberately free: "booking"/"reservation" in the
+# handful of languages most likely to show up in this inbox. Anything
+# matching none of these skips the LLM call entirely and is marked
+# no_booking - a real cost/recall tradeoff, not a nuanced judgment call.
+# Expand this list if a real booking type turns out not to say any of
+# these words in its subject/body.
+BOOKING_KEYWORDS = (
+    "booking",
+    "reservation",
+    "confirmation",  # English
+    "réservation",
+    "confirmée",
+    "confirmé",  # French
+    "reserva",
+    "confirmación",
+    "confirmado",  # Spanish
+    "buchung",
+    "bestätigung",  # German
+    "prenotazione",
+    "conferma",  # Italian
+    "confirmação",  # Portuguese (reserva already covered above)
+    "boeking",
+    "bevestiging",  # Dutch
+)
+
+
+def _mentions_booking(subject: str, body_text: str) -> bool:
+    haystack = f"{subject}\n{body_text}".lower()
+    return any(keyword in haystack for keyword in BOOKING_KEYWORDS)
+
 
 def get_users_with_gmail_token() -> list[tuple[UUID, str]]:
     with psycopg.connect(settings.database_url) as conn:
@@ -115,10 +145,17 @@ def sync_user(user_id: UUID, refresh_token: str) -> dict:
 
     bookings_found = 0
     errors = 0
+    skipped_no_keyword = 0
 
     for message_id in to_process:
         try:
             thread_id, subject, body_text, received_at = fetch_message(service, message_id)
+
+            if not _mentions_booking(subject, body_text):
+                mark_processed(user_id, message_id, "no_booking")
+                skipped_no_keyword += 1
+                continue
+
             extraction = extract_bookings(subject, body_text, known_categories, received_at)
         except Exception:  # noqa: BLE001 - one bad email must not abort the whole sync
             mark_processed(user_id, message_id, "error")
@@ -137,6 +174,7 @@ def sync_user(user_id: UUID, refresh_token: str) -> dict:
 
     return {
         "messages_checked": len(to_process),
+        "skipped_no_keyword": skipped_no_keyword,
         "bookings_found": bookings_found,
         "errors": errors,
     }
