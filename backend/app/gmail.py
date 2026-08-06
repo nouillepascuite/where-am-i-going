@@ -67,6 +67,9 @@ def build_gmail_service(refresh_token: str) -> Resource:
     return build("gmail", "v1", credentials=credentials, cache_discovery=False)
 
 
+GMAIL_QUERY_EXCLUSIONS = "-category:promotions -category:social -category:forums"
+
+
 def list_recent_message_ids(service: Resource, days: int) -> list[str]:
     message_ids: list[str] = []
     page_token = None
@@ -74,7 +77,11 @@ def list_recent_message_ids(service: Resource, days: int) -> list[str]:
         response = (
             service.users()
             .messages()
-            .list(userId="me", q=f"newer_than:{days}d", pageToken=page_token)
+            .list(
+                userId="me",
+                q=f"newer_than:{days}d {GMAIL_QUERY_EXCLUSIONS}",
+                pageToken=page_token,
+            )
             .execute()
         )
         message_ids.extend(m["id"] for m in response.get("messages", []))
