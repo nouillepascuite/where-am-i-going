@@ -1,6 +1,7 @@
 import base64
 from datetime import UTC, datetime
 from html.parser import HTMLParser
+from typing import ClassVar
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import Resource, build
@@ -11,12 +12,28 @@ GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 
 
 class _TextExtractor(HTMLParser):
+    # HTMLParser still calls handle_data() for <script>/<style> contents (it
+    # only skips re-parsing them as tags) - without this, inline CSS and JS
+    # end up concatenated into the "extracted text", often dwarfing the
+    # actual email content in marketing-heavy confirmation emails.
+    _SKIP_TAGS: ClassVar[set[str]] = {"script", "style"}
+
     def __init__(self) -> None:
         super().__init__()
         self.chunks: list[str] = []
+        self._skip_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._SKIP_TAGS:
+            self._skip_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._SKIP_TAGS and self._skip_depth > 0:
+            self._skip_depth -= 1
 
     def handle_data(self, data: str) -> None:
-        self.chunks.append(data)
+        if self._skip_depth == 0:
+            self.chunks.append(data)
 
 
 def _strip_html(html: str) -> str:

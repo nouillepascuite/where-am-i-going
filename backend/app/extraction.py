@@ -108,9 +108,12 @@ RECORD_BOOKINGS_TOOL = {
     },
 }
 
-# Emails with unusually large bodies (rare, but possible with inlined content)
-# are truncated before being sent - keeps cost/latency bounded per email.
-MAX_EMAIL_CHARS = 20_000
+# Booking-relevant content is almost always in the first few thousand
+# characters of the stripped text; this caps the worst-case cost of a
+# single call (long newsletters, verbose HTML) without cutting into real
+# extraction detail - stricter than the old 20k now that gmail.py no
+# longer leaks <style>/<script> contents into the extracted text.
+MAX_EMAIL_CHARS = 8_000
 
 
 class BookingExtraction(BaseModel):
