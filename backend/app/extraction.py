@@ -43,6 +43,15 @@ Only call record_bookings with an entry if ALL of these are true:
   booking, even if it has a confirmation number and a scheduled time.
 - It has a specific date/time.
 
+Origin and destination: if this is point-to-point transport (flight, train,
+bus, ferry, transfer - anything that departs one place and arrives at a
+different one), set location_name to the departure place and
+destination_name to the arrival place. Leave destination_name null for
+anything with only one place (hotel, restaurant, concert, museum, etc.) -
+don't invent a destination that isn't there. If the email doesn't clearly
+state the arrival place, leave destination_name null rather than guess -
+the booking is still worth recording with just a departure place.
+
 Dates and times:
 - Write start_at/end_at as the local wall-clock time exactly as stated in the
   email (e.g. "2:00 PM" -> 14:00), resolving any relative date against the
@@ -92,7 +101,11 @@ RECORD_BOOKINGS_TOOL = {
                         },
                         "location_name": {
                             "type": "string",
-                            "description": "A real physical place - address, venue, airport, station. Required: if there isn't one, this isn't a booking, so don't call record_bookings for it at all.",
+                            "description": "A real physical place - address, venue, airport, station. For point-to-point transport, the departure place. Required: if there isn't one, this isn't a booking, so don't call record_bookings for it at all.",
+                        },
+                        "destination_name": {
+                            "type": ["string", "null"],
+                            "description": "For point-to-point transport only (flight, train, bus, ferry, transfer): the arrival place. Null for anything with only one place. Never guessed - null if the email doesn't clearly state it.",
                         },
                         "confirmation_code": {"type": ["string", "null"]},
                         "details": {
@@ -122,6 +135,7 @@ class BookingExtraction(BaseModel):
     start_at: datetime
     end_at: datetime | None = None
     location_name: str
+    destination_name: str | None = None
     confirmation_code: str | None = None
     details: dict
 

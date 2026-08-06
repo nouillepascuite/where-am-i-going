@@ -5,6 +5,7 @@ from psycopg.types.json import Json
 
 from app.config import settings
 from app.extraction import BookingExtraction, extract_bookings
+from app.geocoding import geocode
 from app.gmail import build_gmail_service, fetch_message, list_recent_message_ids
 
 SYNC_WINDOW_DAYS = 30
@@ -94,6 +95,20 @@ def mark_processed(user_id: UUID, message_id: str, outcome: str) -> None:
 def upsert_booking(
     user_id: UUID, source_email_id: str, source_thread_id: str, booking: BookingExtraction
 ) -> None:
+    # Geocode before opening the DB connection - it's a network call, no
+    # need to hold a connection open for it. A failed/unresolved lookup
+    # still lets the booking save with lat/lng left null (see geocode()).
+    coordinates = geocode(booking.location_name)
+    lat, lng = coordinates if coordinates else (None, None)
+
+    destination_lat, destination_lng = None, None
+    if booking.destination_name:
+        # Bias toward the origin - see geocode()'s docstring for why this
+        # matters (same-named places in different countries).
+        destination_coordinates = geocode(booking.destination_name, near=coordinates)
+        if destination_coordinates:
+            destination_lat, destination_lng = destination_coordinates
+
     # Same confirmation_code for this user = same underlying booking, even
     # if a different email (confirmation vs. reminder vs. receipt) produced
     # it - update the existing row rather than creating a duplicate. Bookings
@@ -104,9 +119,10 @@ def upsert_booking(
             """
             INSERT INTO bookings (
                 user_id, category, title, start_at, end_at, location_name,
+                lat, lng, destination_name, destination_lat, destination_lng,
                 confirmation_code, source_email_id, source_thread_id, raw_payload
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (user_id, confirmation_code) WHERE confirmation_code IS NOT NULL
             DO UPDATE SET
                 category = EXCLUDED.category,
@@ -114,6 +130,11 @@ def upsert_booking(
                 start_at = EXCLUDED.start_at,
                 end_at = EXCLUDED.end_at,
                 location_name = EXCLUDED.location_name,
+                lat = EXCLUDED.lat,
+                lng = EXCLUDED.lng,
+                destination_name = EXCLUDED.destination_name,
+                destination_lat = EXCLUDED.destination_lat,
+                destination_lng = EXCLUDED.destination_lng,
                 source_email_id = EXCLUDED.source_email_id,
                 source_thread_id = EXCLUDED.source_thread_id,
                 raw_payload = EXCLUDED.raw_payload,
@@ -126,6 +147,11 @@ def upsert_booking(
                 booking.start_at,
                 booking.end_at,
                 booking.location_name,
+                lat,
+                lng,
+                booking.destination_name,
+                destination_lat,
+                destination_lng,
                 booking.confirmation_code,
                 source_email_id,
                 source_thread_id,

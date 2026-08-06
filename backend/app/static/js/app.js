@@ -187,6 +187,105 @@
     });
   }
 
+  // Mapbox GL's WebGL paint properties need a real color (hex/rgb), not a
+  // CSS custom property reference - resolve it once against the CSSOM so
+  // path colors stay in sync with the same tokens.css values the pins use.
+  function resolveColor(cssValue) {
+    const match = /var\((--[\w-]+)\)/.exec(cssValue || "");
+    if (!match) return cssValue;
+    return getComputedStyle(document.documentElement).getPropertyValue(match[1]).trim();
+  }
+
+  function toRad(deg) {
+    return (deg * Math.PI) / 180;
+  }
+  function toDeg(rad) {
+    return (rad * 180) / Math.PI;
+  }
+
+  // Spherical interpolation along the great-circle between two points -
+  // the natural-looking curved path on a globe, not a straight Mercator
+  // line. Standard slerp formula (Ed Williams' Aviation Formulary).
+  function greatCircleArc(start, end, numPoints) {
+    numPoints = numPoints || 64;
+    const [lng1, lat1] = start;
+    const [lng2, lat2] = end;
+    const phi1 = toRad(lat1);
+    const lambda1 = toRad(lng1);
+    const phi2 = toRad(lat2);
+    const lambda2 = toRad(lng2);
+
+    const d =
+      2 *
+      Math.asin(
+        Math.sqrt(
+          Math.sin((phi2 - phi1) / 2) ** 2 +
+            Math.cos(phi1) * Math.cos(phi2) * Math.sin((lambda2 - lambda1) / 2) ** 2,
+        ),
+      );
+
+    if (d === 0) return [start, end];
+
+    const coords = [];
+    for (let i = 0; i <= numPoints; i++) {
+      const f = i / numPoints;
+      const A = Math.sin((1 - f) * d) / Math.sin(d);
+      const B = Math.sin(f * d) / Math.sin(d);
+      const x = A * Math.cos(phi1) * Math.cos(lambda1) + B * Math.cos(phi2) * Math.cos(lambda2);
+      const y = A * Math.cos(phi1) * Math.sin(lambda1) + B * Math.cos(phi2) * Math.sin(lambda2);
+      const z = A * Math.sin(phi1) + B * Math.sin(phi2);
+      coords.push([toDeg(Math.atan2(y, x)), toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)))]);
+    }
+    return coords;
+  }
+
+  function waitForMapLoad(map) {
+    if (map.loaded()) return Promise.resolve();
+    return new Promise((resolve) => map.once("load", resolve));
+  }
+
+  function addDestinationPin(map, lngLat, color) {
+    const el = document.createElement("div");
+    el.className = "map-pin";
+    el.style.background = color;
+    new mapboxgl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
+  }
+
+  function addBookingPaths(map, located) {
+    const withPath = located.filter((b) => b.destination_lat != null && b.destination_lng != null);
+    if (withPath.length === 0) return;
+
+    const features = withPath.map((booking) => {
+      const row = rows.find((r) => r.dataset.bookingId === booking.id);
+      const color = resolveColor(row ? row.dataset.color : "var(--mood-blue)");
+      const start = [booking.lng, booking.lat];
+      const end = [booking.destination_lng, booking.destination_lat];
+      addDestinationPin(map, end, color);
+      return {
+        type: "Feature",
+        properties: { color },
+        geometry: { type: "LineString", coordinates: greatCircleArc(start, end) },
+      };
+    });
+
+    map.addSource("booking-paths", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features },
+    });
+    map.addLayer({
+      id: "booking-paths-line",
+      type: "line",
+      source: "booking-paths",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": 2,
+        "line-opacity": 0.85,
+        "line-dasharray": [2, 2],
+      },
+    });
+  }
+
   async function initMap() {
     if (typeof mapboxgl === "undefined" || !window.WAIG.mapboxToken) return;
 
@@ -243,9 +342,17 @@
       markersById[booking.id] = marker;
     });
 
+    await waitForMapLoad(map);
+    addBookingPaths(map, located);
+
     if (located.length > 0) {
       const bounds = new mapboxgl.LngLatBounds();
-      located.forEach((b) => bounds.extend([b.lng, b.lat]));
+      located.forEach((b) => {
+        bounds.extend([b.lng, b.lat]);
+        if (b.destination_lat != null && b.destination_lng != null) {
+          bounds.extend([b.destination_lng, b.destination_lat]);
+        }
+      });
       map.fitBounds(bounds, { padding: 80, maxZoom: 9, duration: 0 });
     }
   }
