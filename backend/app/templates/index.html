@@ -65,6 +65,15 @@
       </div>
     </header>
 
+    <nav class="view-tabs" id="view-tabs">
+      <button type="button" data-view="timeline" aria-selected="true">
+        <i class="ph-bold ph-list-checks"></i> Timeline
+      </button>
+      <button type="button" data-view="map" aria-selected="false">
+        <i class="ph-bold ph-globe-hemisphere-west"></i> Map
+      </button>
+    </nav>
+
     <div class="app-body">
       <section class="timeline-panel" id="timeline-panel">
         <div class="timeline-header">
@@ -160,15 +169,6 @@
         </div>
       </section>
     </div>
-
-    <nav class="view-tabs" id="view-tabs">
-      <button type="button" data-view="timeline" aria-selected="true">
-        <i class="ph-bold ph-list-checks"></i><br />Timeline
-      </button>
-      <button type="button" data-view="map" aria-selected="false">
-        <i class="ph-bold ph-globe-hemisphere-west"></i><br />Map
-      </button>
-    </nav>
   </div>
 
   {% if mapbox_token %}

@@ -35,15 +35,6 @@ def get_bookings(user_id: UUID) -> list[Booking]:
         return [booking_from_row(row) for row in rows]
 
 
-def get_categories(user_id: UUID) -> list[str]:
-    with psycopg.connect(settings.database_url) as conn:
-        rows = conn.execute(
-            "SELECT DISTINCT category FROM bookings WHERE user_id = %s ORDER BY category",
-            (user_id,),
-        )
-        return [row[0] for row in rows]
-
-
 def get_last_synced_label(user_id: UUID) -> str:
     with psycopg.connect(settings.database_url) as conn:
         row = conn.execute(
@@ -92,8 +83,7 @@ def _format_date_range(start: datetime, end: datetime) -> str:
 def group_into_trips(bookings: list[Booking], now: datetime) -> list[TripSection]:
     # Grouping relies on `bookings` being in ascending start_at order to chain
     # adjacent ones into the same trip - do the chronological pass first,
-    # then reorder sections for display (upcoming/now at the top; past
-    # trips are reordered but never reshuffled internally).
+    # then drop past trips entirely (only upcoming/ongoing ones are shown).
     groups: list[list[Booking]] = []
     for booking in bookings:
         if groups:
@@ -130,11 +120,9 @@ def group_into_trips(bookings: list[Booking], now: datetime) -> list[TripSection
             )
         )
 
-    # Soonest-first for what's ahead, most-recent-first for what's behind -
-    # both radiate outward from "now", which sits at the seam between them.
-    upcoming = [s for s in sections if s.tag != "past"]
-    past = [s for s in sections if s.tag == "past"]
-    return upcoming + list(reversed(past))
+    # sections is already soonest-first, since it was built off ascending
+    # bookings - past trips are simply excluded, not reordered.
+    return [s for s in sections if s.tag != "past"]
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -145,14 +133,18 @@ def index(request: Request):
 
     bookings = get_bookings(user.id)
     trips = group_into_trips(bookings, datetime.now(UTC))
+    # Derived from the already-filtered trips, not a separate all-time query -
+    # keeps the header count and filter chips in sync with what's shown, now
+    # that past trips are dropped rather than just reordered.
+    categories = sorted({b.category for t in trips for b in t.bookings})
     return templates.TemplateResponse(
         request,
         "index.html",
         {
             "user": user,
             "trips": trips,
-            "bookings_count": len(bookings),
-            "categories": get_categories(user.id),
+            "bookings_count": sum(len(t.bookings) for t in trips),
+            "categories": categories,
             "last_synced_label": get_last_synced_label(user.id),
             "mapbox_token": settings.mapbox_token,
         },

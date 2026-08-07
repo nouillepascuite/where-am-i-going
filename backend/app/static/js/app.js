@@ -321,7 +321,13 @@
     try {
       const res = await fetch("/api/bookings");
       const bookings = await res.json();
-      located = bookings.filter((b) => b.lat != null && b.lng != null);
+      const now = new Date();
+      // Mirrors group_into_trips' past/upcoming split server-side: a
+      // booking counts as past once its (end_at, or start_at if there's no
+      // end) has gone by. Keeps the map in sync with the timeline, which no
+      // longer lists past trips at all.
+      const upcoming = bookings.filter((b) => new Date(b.end_at || b.start_at) >= now);
+      located = upcoming.filter((b) => b.lat != null && b.lng != null);
     } catch (err) {
       located = [];
     }

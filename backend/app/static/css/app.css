@@ -585,27 +585,37 @@ button, input {
 
 .view-tabs {
   display: none;
-  position: sticky;
-  bottom: 0;
-  border-top: 2px solid var(--ink);
-  background: var(--cream);
-  z-index: 15;
 }
 .view-tabs button {
   all: unset;
+  box-sizing: border-box;
   flex: 1;
-  text-align: center;
-  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
   font-weight: 700;
   font-size: var(--fs-body-s);
-  color: var(--ink-30);
+  color: var(--ink-70);
   cursor: pointer;
 }
-.view-tabs button[aria-selected="true"] { color: var(--ink); }
+.view-tabs button[aria-selected="true"] { background: var(--ink); color: var(--cream); }
 
 @media (max-width: 900px) {
   .app-body { display: block; }
-  .view-tabs { display: flex; }
+  .view-tabs {
+    display: flex;
+    margin: var(--space-3) var(--space-4) 0;
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .view-tabs button + button { border-left: 2px solid var(--ink); }
+  /* Search takes real estate the toggle above needs more; category chips
+     still cover filtering on mobile. */
+  .timeline-header .search-field { display: none; }
   .timeline-panel, .map-panel {
     border-right: none;
     height: 100%;
