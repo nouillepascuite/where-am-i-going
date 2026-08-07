@@ -79,6 +79,12 @@
         const showMap = tab.dataset.view === "map";
         timelinePanel.hidden = showMap;
         mapPanel.hidden = !showMap;
+        // The map panel is `display:none` while its tab is inactive, so
+        // Mapbox's canvas is sized against a zero-width container unless we
+        // force a resize once it's visible again.
+        if (showMap && window.WAIG_MAP) {
+          requestAnimationFrame(() => window.WAIG_MAP.resize());
+        }
       });
     });
   }

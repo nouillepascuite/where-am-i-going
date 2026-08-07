@@ -369,6 +369,7 @@ button, input {
 
 .booking-row {
   all: unset;
+  box-sizing: border-box;
   cursor: pointer;
   display: grid;
   grid-template-columns: 32px 38px 1fr 16px;
@@ -619,7 +620,17 @@ button, input {
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     border-bottom: none;
   }
+
+  /* The header packs brand + sync status + avatar into one row with no
+     shrink/wrap fallback - on phone widths that overflows. Trim it down to
+     what's actually actionable (sync button, sign out, avatar) and let the
+     rest go. */
+  .app-header { padding: 10px var(--space-3); gap: var(--space-2); }
+  .app-header .brand-tagline { display: none; }
+  .app-header .sync-status { display: none; }
   .user-summary .email { display: none; }
+
+  .timeline-header { padding: var(--space-3) var(--space-4) var(--space-2); }
 }
 
 /* ---------------------------------------------------------------- */
