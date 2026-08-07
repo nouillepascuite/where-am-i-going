@@ -90,6 +90,10 @@ def _format_date_range(start: datetime, end: datetime) -> str:
 
 
 def group_into_trips(bookings: list[Booking], now: datetime) -> list[TripSection]:
+    # Grouping relies on `bookings` being in ascending start_at order to chain
+    # adjacent ones into the same trip - do the chronological pass first,
+    # then reorder sections for display (upcoming/now at the top; past
+    # trips are reordered but never reshuffled internally).
     groups: list[list[Booking]] = []
     for booking in bookings:
         if groups:
@@ -125,7 +129,12 @@ def group_into_trips(bookings: list[Booking], now: datetime) -> list[TripSection
                 bookings=group,
             )
         )
-    return sections
+
+    # Soonest-first for what's ahead, most-recent-first for what's behind -
+    # both radiate outward from "now", which sits at the seam between them.
+    upcoming = [s for s in sections if s.tag != "past"]
+    past = [s for s in sections if s.tag == "past"]
+    return upcoming + list(reversed(past))
 
 
 @router.get("/", response_class=HTMLResponse)
