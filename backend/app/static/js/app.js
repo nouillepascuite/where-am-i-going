@@ -408,6 +408,10 @@
       center: [10, 25],
       zoom: 1.3,
       pitch: 45,
+      // Newer Mapbox styles default to globe themselves - omitting this
+      // doesn't get you Mercator back, it just inherits that default. Has
+      // to be explicit.
+      projection: "mercator",
     });
     window.WAIG_MAP = map;
 
