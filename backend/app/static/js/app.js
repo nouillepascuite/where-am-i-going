@@ -382,10 +382,9 @@
         getSourceColor: (d) => d.color,
         getTargetColor: (d) => d.color,
         getWidth: 2,
-        // ArcLayer's default (1) scales height to the point of looking like
-        // a spike rather than a gentle arc - this is a starting point, not
-        // a measured value, tune further once it's visible live.
-        getHeight: 0.35,
+        // Exaggerated well past a realistic flight profile - this is a
+        // stylized "lift off and land" cue, not a scale model.
+        getHeight: 1.6,
       });
       map.addControl(new deck.MapboxOverlay({ interleaved: true, layers: [flightLayer] }));
     }
@@ -407,7 +406,7 @@
       style: "mapbox://styles/mapbox/light-v11",
       center: [10, 25],
       zoom: 1.3,
-      pitch: 45,
+      pitch: 60,
       // Newer Mapbox styles default to globe themselves - omitting this
       // doesn't get you Mercator back, it just inherits that default. Has
       // to be explicit.
