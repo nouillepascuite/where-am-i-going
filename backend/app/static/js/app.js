@@ -353,7 +353,7 @@
     mapboxgl.accessToken = window.WAIG.mapboxToken;
     const map = new mapboxgl.Map({
       container: "map-canvas",
-      style: "mapbox://styles/mapbox/dark-v11",
+      style: "mapbox://styles/mapbox/light-v11",
       center: [10, 25],
       zoom: 1.3,
       projection: "globe",
@@ -361,14 +361,14 @@
     window.WAIG_MAP = map;
 
     // Atmosphere glow around the globe's edge - colors picked to match the
-    // dark, warm map-panel background rather than Mapbox's default day sky.
+    // light, warm map-panel background rather than Mapbox's default dark sky.
     map.on("style.load", () => {
       map.setFog({
-        color: "rgb(70, 50, 40)",
-        "high-color": "rgb(30, 18, 12)",
+        color: "rgb(255, 249, 239)",
+        "high-color": "rgb(195, 233, 247)",
         "horizon-blend": 0.03,
-        "space-color": "rgb(10, 6, 4)",
-        "star-intensity": 0.4,
+        "space-color": "rgb(243, 233, 216)",
+        "star-intensity": 0,
       });
     });
 
