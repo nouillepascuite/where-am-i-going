@@ -382,7 +382,10 @@
         getSourceColor: (d) => d.color,
         getTargetColor: (d) => d.color,
         getWidth: 2,
-        getHeight: 1,
+        // ArcLayer's default (1) scales height to the point of looking like
+        // a spike rather than a gentle arc - this is a starting point, not
+        // a measured value, tune further once it's visible live.
+        getHeight: 0.35,
       });
       map.addControl(new deck.MapboxOverlay({ interleaved: true, layers: [flightLayer] }));
     }
@@ -394,11 +397,17 @@
     mapboxgl.accessToken = window.WAIG.mapboxToken;
     // Flat Mercator, not globe - deck.gl's ArcLayer (used below for elevated
     // flight arcs) only interleaves correctly with Mapbox in Mercator mode.
+    // Pitch matters here, not just style: at pitch 0 the camera looks
+    // straight down, so vertical elevation points almost directly at the
+    // camera instead of sideways - an arc reads as a spike shooting up and
+    // vanishing, not a curve. A tilted camera is what actually makes 3D
+    // elevation visible as an arc shape at all.
     const map = new mapboxgl.Map({
       container: "map-canvas",
       style: "mapbox://styles/mapbox/light-v11",
       center: [10, 25],
       zoom: 1.3,
+      pitch: 45,
     });
     window.WAIG_MAP = map;
 
