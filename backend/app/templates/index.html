@@ -65,6 +65,14 @@
       </div>
     </header>
 
+    {% if sync_error %}
+      <div class="sync-error-banner">
+        <i class="ph-bold ph-warning-circle"></i>
+        <span>{{ sync_error }}</span>
+        <a class="btn btn-primary btn-sm" href="/auth/login">Reconnect Gmail</a>
+      </div>
+    {% endif %}
+
     <nav class="view-tabs" id="view-tabs">
       <button type="button" data-view="timeline" aria-selected="true">
         <i class="ph-bold ph-list-checks"></i> Timeline
@@ -178,6 +186,6 @@
   <script>
     window.WAIG = { mapboxToken: {{ mapbox_token|tojson }} };
   </script>
-  <script src="/static/js/app.js"></script>
+  <script src="/static/js/app.js?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}

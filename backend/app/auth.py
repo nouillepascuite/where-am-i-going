@@ -57,13 +57,19 @@ def upsert_user(google_sub: str, email: str) -> UUID:
 
 
 def store_refresh_token(user_id: UUID, refresh_token: str) -> None:
+    # A fresh token is presumed valid until a sync proves otherwise, so any
+    # previously recorded sync error is cleared here too.
     with psycopg.connect(settings.database_url) as conn:
         conn.execute(
             """
             INSERT INTO oauth_tokens (user_id, provider, refresh_token)
             VALUES (%s, 'gmail', %s)
             ON CONFLICT (user_id, provider)
-            DO UPDATE SET refresh_token = EXCLUDED.refresh_token, updated_at = now()
+            DO UPDATE SET
+                refresh_token = EXCLUDED.refresh_token,
+                updated_at = now(),
+                last_sync_error = NULL,
+                last_sync_error_at = NULL
             """,
             (user_id, refresh_token),
         )

@@ -6,8 +6,8 @@
     <title>{% block title %}Where am I going?{% endblock %}</title>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800;900&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" />
     <link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/bold/style.css" />
-    <link rel="stylesheet" href="/static/css/tokens.css" />
-    <link rel="stylesheet" href="/static/css/app.css" />
+    <link rel="stylesheet" href="/static/css/tokens.css?v={{ asset_version }}" />
+    <link rel="stylesheet" href="/static/css/app.css?v={{ asset_version }}" />
     {% block extra_head %}{% endblock %}
   </head>
   <body>

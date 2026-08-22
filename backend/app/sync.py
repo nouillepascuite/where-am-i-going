@@ -78,6 +78,39 @@ def get_known_categories(user_id: UUID) -> set[str]:
         return {row[0] for row in rows}
 
 
+def mark_sync_error(user_id: UUID, message: str) -> None:
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            """
+            UPDATE oauth_tokens SET last_sync_error = %s, last_sync_error_at = now()
+            WHERE user_id = %s AND provider = 'gmail'
+            """,
+            (message, user_id),
+        )
+        conn.commit()
+
+
+def clear_sync_error(user_id: UUID) -> None:
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            """
+            UPDATE oauth_tokens SET last_sync_error = NULL, last_sync_error_at = NULL
+            WHERE user_id = %s AND provider = 'gmail'
+            """,
+            (user_id,),
+        )
+        conn.commit()
+
+
+def get_sync_error(user_id: UUID) -> str | None:
+    with psycopg.connect(settings.database_url) as conn:
+        row = conn.execute(
+            "SELECT last_sync_error FROM oauth_tokens WHERE user_id = %s AND provider = 'gmail'",
+            (user_id,),
+        ).fetchone()
+        return row[0] if row else None
+
+
 def mark_processed(user_id: UUID, message_id: str, outcome: str) -> None:
     # DO UPDATE (not DO NOTHING): a retried error needs to overwrite the
     # stale "error" row with whatever the retry actually resulted in.
@@ -174,11 +207,19 @@ def sync_user_events(user_id: UUID, refresh_token: str) -> Iterator[dict]:
         known_categories = get_known_categories(user_id)
         message_ids = list_recent_message_ids(service, days=SYNC_WINDOW_DAYS)
     except RefreshError:
-        yield {
-            "event": "error",
-            "detail": "Gmail access has expired. Sign out and sign back in to reconnect.",
-        }
+        # Testing-mode Google OAuth consent screens (see CLAUDE.md) issue
+        # refresh tokens that expire after 7 days regardless of use - this is
+        # the expected way that shows up, not a bug. Recorded on oauth_tokens
+        # so it surfaces as a banner next page load even if nobody's watching
+        # this sync attempt (e.g. the scheduled job).
+        detail = "Gmail access has expired. Sign out and sign back in to reconnect."
+        mark_sync_error(user_id, detail)
+        yield {"event": "error", "detail": detail}
         return
+
+    # Reaching here proves the token currently works - clear any stale error
+    # from a previous failed attempt.
+    clear_sync_error(user_id)
 
     to_process = [m for m in message_ids if m not in already_processed]
     total = len(to_process)
@@ -261,4 +302,7 @@ def sync_user(user_id: UUID, refresh_token: str) -> dict:
 
 def sync_all_users() -> None:
     for user_id, refresh_token in get_users_with_gmail_token():
-        sync_user(user_id, refresh_token)
+        try:
+            sync_user(user_id, refresh_token)
+        except Exception:  # noqa: BLE001, S112 - one user's broken token must not block the rest of the fleet
+            continue

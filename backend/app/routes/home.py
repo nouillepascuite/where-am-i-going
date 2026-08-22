@@ -1,3 +1,4 @@
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -11,10 +12,18 @@ from app.auth import SESSION_COOKIE_NAME, get_user_by_session
 from app.booking_display import color_for, icon_for
 from app.config import settings
 from app.models import BOOKING_COLUMNS, Booking, booking_from_row
+from app.sync import get_sync_error
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
-templates.env.globals.update(icon_for=icon_for, color_for=color_for)
+templates.env.globals.update(
+    icon_for=icon_for,
+    color_for=color_for,
+    # Cache-busts static CSS/JS on every deploy (process restart) without
+    # needing a build step to hash filenames - browsers otherwise hold onto
+    # stale assets past a redeploy since StaticFiles sets no Cache-Control.
+    asset_version=str(int(time.time())),
+)
 
 # Bookings within this many days of each other chain into the same timeline
 # section - there's no stored "trip" concept, this is a display-only heuristic.
@@ -146,6 +155,7 @@ def index(request: Request):
             "bookings_count": sum(len(t.bookings) for t in trips),
             "categories": categories,
             "last_synced_label": get_last_synced_label(user.id),
+            "sync_error": get_sync_error(user.id),
             "mapbox_token": settings.mapbox_token,
         },
     )

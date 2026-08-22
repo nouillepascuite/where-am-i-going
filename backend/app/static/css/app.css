@@ -265,6 +265,21 @@ button, input {
 }
 .user-summary a { font-size: 11px; color: var(--ink-50); }
 
+.sync-error-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-5);
+  background: var(--critical);
+  color: var(--cream);
+  font-weight: 600;
+  font-size: var(--fs-body-s);
+  flex-shrink: 0;
+}
+.sync-error-banner i { font-size: 18px; flex-shrink: 0; }
+.sync-error-banner span { flex: 1; }
+.sync-error-banner .btn { border-color: var(--cream); flex-shrink: 0; }
+
 /* ---------------------------------------------------------------- */
 /* Body layout                                                        */
 /* ---------------------------------------------------------------- */
