@@ -235,6 +235,18 @@ button, input {
   border-radius: var(--radius-pill);
   background: var(--positive);
   box-shadow: 0 0 0 3px rgba(79, 168, 106, 0.22);
+  flex-shrink: 0;
+}
+.sync-status #sync-label {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sync-status.error { border-color: var(--critical); }
+.sync-status.error .dot {
+  background: var(--critical);
+  box-shadow: 0 0 0 3px rgba(226, 86, 75, 0.22);
 }
 
 .user-summary {
@@ -637,7 +649,17 @@ button, input {
      rest go. */
   .app-header { padding: 10px var(--space-3); gap: var(--space-2); }
   .app-header .brand-tagline { display: none; }
-  .app-header .sync-status { display: none; }
+  /* Hidden by default (see above), but shown while a sync is actually
+     running or has something to report - that's exactly when it matters,
+     mobile included. Kept narrow so it can't push other header controls
+     off-screen. */
+  .app-header .sync-status:not(.active) { display: none; }
+  .app-header .sync-status.active { padding: 7px 10px; }
+  .sync-status #sync-label { max-width: 110px; }
+  /* The brand name plus an active status pill doesn't fit a phone width
+     together - drop the name (the mark alone still reads as the app) while
+     there's something more important to show. */
+  .app-header:has(.sync-status.active) .brand-name { display: none; }
   .user-summary .email { display: none; }
 
   .timeline-header { padding: var(--space-3) var(--space-4) var(--space-2); }

@@ -1,6 +1,8 @@
+from collections.abc import Iterator
 from uuid import UUID
 
 import psycopg
+from google.auth.exceptions import RefreshError
 from psycopg.types.json import Json
 
 from app.config import settings
@@ -161,49 +163,100 @@ def upsert_booking(
         conn.commit()
 
 
-def sync_user(user_id: UUID, refresh_token: str) -> dict:
-    service = build_gmail_service(refresh_token)
-    already_processed = get_processed_message_ids(user_id)
-    known_categories = get_known_categories(user_id)
+def sync_user_events(user_id: UUID, refresh_token: str) -> Iterator[dict]:
+    """Runs a sync, yielding progress events as it goes - lets the manual
+    /sync/run endpoint stream real-time status to the browser instead of the
+    caller only finding out what happened (or that Gmail auth is broken)
+    after the fact. See sync_user() for the non-streaming form."""
+    try:
+        service = build_gmail_service(refresh_token)
+        already_processed = get_processed_message_ids(user_id)
+        known_categories = get_known_categories(user_id)
+        message_ids = list_recent_message_ids(service, days=SYNC_WINDOW_DAYS)
+    except RefreshError:
+        yield {
+            "event": "error",
+            "detail": "Gmail access has expired. Sign out and sign back in to reconnect.",
+        }
+        return
 
-    message_ids = list_recent_message_ids(service, days=SYNC_WINDOW_DAYS)
     to_process = [m for m in message_ids if m not in already_processed]
+    total = len(to_process)
+    yield {"event": "start", "total": total}
 
     bookings_found = 0
     errors = 0
     skipped_no_keyword = 0
+    skipped_bulk_mail = 0
 
-    for message_id in to_process:
+    for checked, message_id in enumerate(to_process, start=1):
         try:
-            thread_id, subject, body_text, received_at = fetch_message(service, message_id)
+            thread_id, subject, body_text, received_at, is_bulk_mail = fetch_message(
+                service, message_id
+            )
+
+            # Precedence: bulk marks mass-distributed mail (newsletters,
+            # announcement lists), not a 1:1 transactional send. Tried feeding
+            # this to the model as a judgment signal first - it kept
+            # extracting a "conference" booking out of a product newsletter
+            # that merely mentioned a real dated event ("join us", no
+            # evidence the recipient registered). Across every real booking
+            # in this inbox, none carry this header, so it's a hard skip
+            # rather than one more thing to hope the model weighs correctly.
+            if is_bulk_mail:
+                mark_processed(user_id, message_id, "no_booking")
+                skipped_bulk_mail += 1
+                yield {"event": "progress", "checked": checked, "total": total}
+                continue
 
             if not _mentions_booking(subject, body_text):
                 mark_processed(user_id, message_id, "no_booking")
                 skipped_no_keyword += 1
+                yield {"event": "progress", "checked": checked, "total": total}
                 continue
 
             extraction = extract_bookings(subject, body_text, known_categories, received_at)
         except Exception:  # noqa: BLE001 - one bad email must not abort the whole sync
             mark_processed(user_id, message_id, "error")
             errors += 1
+            yield {"event": "progress", "checked": checked, "total": total}
             continue
 
         if not extraction.bookings:
             mark_processed(user_id, message_id, "no_booking")
-            continue
+        else:
+            for booking in extraction.bookings:
+                upsert_booking(user_id, message_id, thread_id, booking)
+                known_categories.add(booking.category)
+                bookings_found += 1
+                yield {"event": "booking_found", "title": booking.title}
+            mark_processed(user_id, message_id, "booking_found")
 
-        for booking in extraction.bookings:
-            upsert_booking(user_id, message_id, thread_id, booking)
-            known_categories.add(booking.category)
-            bookings_found += 1
-        mark_processed(user_id, message_id, "booking_found")
+        yield {"event": "progress", "checked": checked, "total": total}
 
-    return {
-        "messages_checked": len(to_process),
-        "skipped_no_keyword": skipped_no_keyword,
-        "bookings_found": bookings_found,
-        "errors": errors,
+    yield {
+        "event": "done",
+        "summary": {
+            "messages_checked": total,
+            "skipped_no_keyword": skipped_no_keyword,
+            "skipped_bulk_mail": skipped_bulk_mail,
+            "bookings_found": bookings_found,
+            "errors": errors,
+        },
     }
+
+
+def sync_user(user_id: UUID, refresh_token: str) -> dict:
+    """Non-streaming form used by the scheduled job - drains sync_user_events
+    and returns its final summary. Still raises on an auth failure, same as
+    before, so a broken refresh token shows up in server logs."""
+    summary: dict = {}
+    for event in sync_user_events(user_id, refresh_token):
+        if event["event"] == "error":
+            raise RuntimeError(event["detail"])
+        if event["event"] == "done":
+            summary = event["summary"]
+    return summary
 
 
 def sync_all_users() -> None:

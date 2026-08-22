@@ -108,8 +108,8 @@ def list_recent_message_ids(service: Resource, days: int) -> list[str]:
     return message_ids
 
 
-def fetch_message(service: Resource, message_id: str) -> tuple[str, str, str, datetime]:
-    """Returns (thread_id, subject, body_text, received_at)."""
+def fetch_message(service: Resource, message_id: str) -> tuple[str, str, str, datetime, bool]:
+    """Returns (thread_id, subject, body_text, received_at, is_bulk_mail)."""
     msg = service.users().messages().get(userId="me", id=message_id, format="full").execute()
     payload = msg["payload"]
     subject = _get_header(payload, "Subject")
@@ -118,4 +118,11 @@ def fetch_message(service: Resource, message_id: str) -> tuple[str, str, str, da
     # for the extraction model - the From/Date header can be missing, spoofed,
     # or in an unparsable format, unlike this server-assigned value.
     received_at = datetime.fromtimestamp(int(msg["internalDate"]) / 1000, tz=UTC)
-    return msg["threadId"], subject, body_text, received_at
+    # RFC 2369 Precedence: bulk marks mass-distributed mail (newsletters,
+    # announcement lists) as opposed to a 1:1 transactional send - unlike
+    # List-Unsubscribe, which plenty of genuine booking confirmations also
+    # carry (their ESP sets it on everything), this one reliably didn't show
+    # up on any real booking confirmation we've seen, only on a newsletter
+    # that happened to mention a real dated event in passing.
+    is_bulk_mail = "bulk" in _get_header(payload, "Precedence").lower()
+    return msg["threadId"], subject, body_text, received_at, is_bulk_mail

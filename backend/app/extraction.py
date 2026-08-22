@@ -24,6 +24,18 @@ marketing blast), not a reason to exclude a genuine past booking - past trips
 belong in the timeline too.
 
 Only call record_bookings with an entry if ALL of these are true:
+- The email contains explicit evidence that the recipient personally already
+  holds this booking - a phrase like "your registration is confirmed",
+  "you're booked", "here's your ticket", "your reservation", a confirmation
+  number tied to the recipient's own order. Point to that phrase before
+  extracting anything. A real, specific, dated, in-person event being
+  mentioned is NOT that evidence by itself - company newsletters and product
+  updates routinely promote real events ("join us", "save the date",
+  "register now", "attend [event]", a link to go sign up) without the
+  recipient having taken any action, and this can be one section of an email
+  that's mostly about something else entirely. If the only thing tying the
+  recipient to the event is that they received an email mentioning it, this
+  is not a booking, no matter how specific the date/venue/link look.
 - It is a genuine confirmation of something already booked/reserved - not a
   newsletter, marketing email, receipt with no future action, personal email,
   or an invitation/listing you could still choose to book. Concretely, these

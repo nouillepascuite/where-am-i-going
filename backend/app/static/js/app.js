@@ -48,23 +48,78 @@
   });
 
   // ---------------------------------------------------------------- //
-  // Sync button                                                       //
+  // Sync button - streams newline-delimited progress events from       //
+  // /sync/run so failures (e.g. expired Gmail auth) show up instead of //
+  // silently resetting the button with no explanation.                 //
   // ---------------------------------------------------------------- //
+
+  const syncStatus = document.getElementById("sync-status");
+  const syncLabel = document.getElementById("sync-label");
+
+  function setSyncLabel(text, title) {
+    syncLabel.textContent = text;
+    syncLabel.title = title || text;
+  }
 
   syncBtn.addEventListener("click", async () => {
     syncBtn.disabled = true;
     syncBtn.classList.add("syncing");
+    syncStatus.classList.remove("error");
+    syncStatus.classList.add("active");
+    setSyncLabel("Starting sync…");
+
+    let sawError = false;
+    let summary = null;
+
     try {
       const res = await fetch("/sync/run", { method: "POST" });
-      if (res.ok) {
-        window.location.reload();
-        return;
+      if (!res.ok || !res.body) throw new Error("sync request failed");
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop(); // last line may be incomplete - wait for more
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const event = JSON.parse(line);
+          if (event.event === "start") {
+            setSyncLabel(event.total > 0 ? `Checking 0 of ${event.total}…` : "Up to date");
+          } else if (event.event === "progress") {
+            setSyncLabel(`Checking ${event.checked} of ${event.total}…`);
+          } else if (event.event === "booking_found") {
+            setSyncLabel(`Found: ${event.title}`);
+          } else if (event.event === "error") {
+            sawError = true;
+            syncStatus.classList.add("error");
+            setSyncLabel(event.detail);
+          } else if (event.event === "done") {
+            summary = event.summary;
+          }
+        }
       }
     } catch (err) {
-      // fall through to re-enable the button below
+      sawError = true;
+      syncStatus.classList.add("error");
+      setSyncLabel("Sync failed - try again shortly.");
     }
+
     syncBtn.disabled = false;
     syncBtn.classList.remove("syncing");
+
+    if (sawError) return; // leave the error message showing, don't reload over it
+
+    if (summary) {
+      const n = summary.bookings_found;
+      setSyncLabel(n > 0 ? `${n} new booking${n === 1 ? "" : "s"} found` : "Up to date");
+    }
+    setTimeout(() => window.location.reload(), 900);
   });
 
   // ---------------------------------------------------------------- //
