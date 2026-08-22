@@ -182,9 +182,6 @@
   {% if mapbox_token %}
     <link href="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.css" rel="stylesheet" />
     <script src="https://api.mapbox.com/mapbox-gl-js/v3.6.0/mapbox-gl.js"></script>
-    <!-- Renders elevated flight arcs (see app.js) - Mapbox's own line-z-offset
-         doesn't work with the globe projection we dropped in favor of this. -->
-    <script src="https://unpkg.com/deck.gl@^9.0.0/dist.min.js"></script>
   {% endif %}
   <script>
     window.WAIG = { mapboxToken: {{ mapbox_token|tojson }} };
