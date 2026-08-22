@@ -29,6 +29,10 @@ templates.env.globals.update(
 # section - there's no stored "trip" concept, this is a display-only heuristic.
 TRIP_GAP = timedelta(days=2)
 
+# Past trips stay visible (greyed out in the UI) for this long after they
+# end, then drop off the timeline entirely so it doesn't grow forever.
+PAST_RETENTION = timedelta(days=7)
+
 
 def get_bookings(user_id: UUID) -> list[Booking]:
     with psycopg.connect(settings.database_url) as conn:
@@ -115,6 +119,9 @@ def group_into_trips(bookings: list[Booking], now: datetime) -> list[TripSection
         else:
             tag = "upcoming"
 
+        if tag == "past" and (now - end) > PAST_RETENTION:
+            continue  # older than the retention window - drop it entirely
+
         subtitle = next(
             (b.location_name for b in group if b.location_name),
             f"{len(group)} booking{'s' if len(group) != 1 else ''}",
@@ -130,8 +137,9 @@ def group_into_trips(bookings: list[Booking], now: datetime) -> list[TripSection
         )
 
     # sections is already soonest-first, since it was built off ascending
-    # bookings - past trips are simply excluded, not reordered.
-    return [s for s in sections if s.tag != "past"]
+    # bookings - a trip more than PAST_RETENTION old is dropped above, kept
+    # (but tagged "past", greyed out in the UI) otherwise.
+    return sections
 
 
 @router.get("/", response_class=HTMLResponse)

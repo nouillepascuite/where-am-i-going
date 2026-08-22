@@ -109,7 +109,7 @@
             </div>
           {% endif %}
           {% for trip in trips %}
-            <section class="trip-section">
+            <section class="trip-section" data-tag="{{ trip.tag }}">
               <div class="trip-header">
                 <div style="flex: 1; min-width: 0;">
                   <div class="trip-label">{{ trip.label }}</div>

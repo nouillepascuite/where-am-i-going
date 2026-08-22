@@ -300,6 +300,22 @@
     return coords;
   }
 
+  const EARTH_RADIUS_M = 6371000;
+
+  // Great-circle distance, used only to scale how high a flight's arc peaks -
+  // a fixed height would look absurd on a short hop and invisible on a long
+  // one, so this is proportional to each flight's own ground distance.
+  function haversineDistanceMeters(start, end) {
+    const [lng1, lat1] = start;
+    const [lng2, lat2] = end;
+    const phi1 = toRad(lat1);
+    const phi2 = toRad(lat2);
+    const dPhi = toRad(lat2 - lat1);
+    const dLambda = toRad(lng2 - lng1);
+    const a = Math.sin(dPhi / 2) ** 2 + Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLambda / 2) ** 2;
+    return EARTH_RADIUS_M * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
   function waitForMapLoad(map) {
     if (map.loaded()) return Promise.resolve();
     return new Promise((resolve) => map.once("load", resolve));
@@ -322,9 +338,16 @@
       const start = [booking.lng, booking.lat];
       const end = [booking.destination_lng, booking.destination_lat];
       addDestinationPin(map, end, color);
+
+      // Flights lift off and land instead of hugging the globe's surface
+      // like a ground route does - peakHeight is 0 for everything else, so
+      // the same line-z-offset expression below just stays flat for those.
+      const isFlight = (booking.category || "").trim().toLowerCase() === "flight";
+      const peakHeight = isFlight ? haversineDistanceMeters(start, end) * 0.12 : 0;
+
       return {
         type: "Feature",
-        properties: { color },
+        properties: { color, peakHeight },
         geometry: { type: "LineString", coordinates: greatCircleArc(start, end) },
       };
     });
@@ -332,6 +355,8 @@
     map.addSource("booking-paths", {
       type: "geojson",
       data: { type: "FeatureCollection", features },
+      // Required for the line-progress expression the z-offset arc uses.
+      lineMetrics: true,
     });
     map.addLayer({
       id: "booking-paths-line",
@@ -343,6 +368,18 @@
         "line-width": 2,
         "line-opacity": 0.85,
         "line-dasharray": [2, 2],
+        "line-elevation-reference": "sea",
+        "line-z-offset": [
+          "interpolate",
+          ["linear"],
+          ["line-progress"],
+          0,
+          0,
+          0.5,
+          ["get", "peakHeight"],
+          1,
+          0,
+        ],
       },
     });
   }

@@ -392,6 +392,14 @@ button, input {
 .trip-tag.upcoming { background: var(--paper); }
 .trip-tag.past { background: var(--sand-100); color: var(--ink-50); }
 
+/* Past trips stay in the timeline (see PAST_RETENTION) but read as greyed
+   out / archival - desaturate the whole section rather than hand-picking
+   every color inside it (category icon colors, tag pill, etc). */
+.trip-section[data-tag="past"] {
+  filter: grayscale(0.85);
+  opacity: 0.6;
+}
+
 /* ---- Booking row ---- */
 
 .booking-row {
