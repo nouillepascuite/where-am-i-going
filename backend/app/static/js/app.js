@@ -300,22 +300,6 @@
     return coords;
   }
 
-  const EARTH_RADIUS_M = 6371000;
-
-  // Great-circle distance, used only to scale how high a flight's arc peaks -
-  // a fixed height would look absurd on a short hop and invisible on a long
-  // one, so this is proportional to each flight's own ground distance.
-  function haversineDistanceMeters(start, end) {
-    const [lng1, lat1] = start;
-    const [lng2, lat2] = end;
-    const phi1 = toRad(lat1);
-    const phi2 = toRad(lat2);
-    const dPhi = toRad(lat2 - lat1);
-    const dLambda = toRad(lng2 - lng1);
-    const a = Math.sin(dPhi / 2) ** 2 + Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLambda / 2) ** 2;
-    return EARTH_RADIUS_M * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
-
   function waitForMapLoad(map) {
     if (map.loaded()) return Promise.resolve();
     return new Promise((resolve) => map.once("load", resolve));
@@ -328,86 +312,95 @@
     new mapboxgl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
   }
 
+  // Mapbox paint properties want a hex/rgb string; deck.gl accessors want an
+  // [r, g, b, a] array - both ultimately come from the same resolveColor()
+  // output.
+  function hexToRgb(hex) {
+    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || "");
+    if (!m) return [91, 169, 244]; // fallback: --mood-blue
+    return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+  }
+
   function addBookingPaths(map, located) {
     const withPath = located.filter((b) => b.destination_lat != null && b.destination_lng != null);
     if (withPath.length === 0) return;
 
-    const features = withPath.map((booking) => {
+    const groundFeatures = [];
+    const flightArcs = [];
+
+    withPath.forEach((booking) => {
       const row = rows.find((r) => r.dataset.bookingId === booking.id);
       const color = resolveColor(row ? row.dataset.color : "var(--mood-blue)");
       const start = [booking.lng, booking.lat];
       const end = [booking.destination_lng, booking.destination_lat];
       addDestinationPin(map, end, color);
 
-      // Flights lift off and land instead of hugging the globe's surface
-      // like a ground route does - peakHeight is 0 for everything else, so
-      // the same line-z-offset expression below just stays flat for those.
       const isFlight = (booking.category || "").trim().toLowerCase() === "flight";
-      const peakHeight = isFlight ? haversineDistanceMeters(start, end) * 0.12 : 0;
-
-      return {
-        type: "Feature",
-        properties: { color, peakHeight },
-        geometry: { type: "LineString", coordinates: greatCircleArc(start, end) },
-      };
+      if (isFlight) {
+        flightArcs.push({ sourcePosition: start, targetPosition: end, color: [...hexToRgb(color), 217] });
+      } else {
+        groundFeatures.push({
+          type: "Feature",
+          properties: { color },
+          geometry: { type: "LineString", coordinates: greatCircleArc(start, end) },
+        });
+      }
     });
 
-    map.addSource("booking-paths", {
-      type: "geojson",
-      data: { type: "FeatureCollection", features },
-      // Required for the line-progress expression the z-offset arc uses.
-      lineMetrics: true,
-    });
-    map.addLayer({
-      id: "booking-paths-line",
-      type: "line",
-      source: "booking-paths",
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: {
-        "line-color": ["get", "color"],
-        "line-width": 2,
-        "line-opacity": 0.85,
-        "line-dasharray": [2, 2],
-        "line-elevation-reference": "sea",
-        "line-z-offset": [
-          "interpolate",
-          ["linear"],
-          ["line-progress"],
-          0,
-          0,
-          0.5,
-          ["get", "peakHeight"],
-          1,
-          0,
-        ],
-      },
-    });
+    if (groundFeatures.length > 0) {
+      map.addSource("booking-paths", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: groundFeatures },
+      });
+      map.addLayer({
+        id: "booking-paths-line",
+        type: "line",
+        source: "booking-paths",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": 2,
+          "line-opacity": 0.85,
+          "line-dasharray": [2, 2],
+        },
+      });
+    }
+
+    // Flights get a real elevated arc instead of a flat line. Mapbox's own
+    // line-z-offset only works in Mercator, not the globe projection we
+    // used to be on - deck.gl's ArcLayer is purpose-built for exactly this
+    // (source -> target with a great-circle ground track and real height),
+    // interleaved into the same WebGL context via MapboxOverlay rather than
+    // hand-rolling geometry in a custom layer.
+    if (flightArcs.length > 0 && typeof deck !== "undefined") {
+      const flightLayer = new deck.ArcLayer({
+        id: "flight-arcs",
+        data: flightArcs,
+        greatCircle: true,
+        getSourcePosition: (d) => d.sourcePosition,
+        getTargetPosition: (d) => d.targetPosition,
+        getSourceColor: (d) => d.color,
+        getTargetColor: (d) => d.color,
+        getWidth: 2,
+        getHeight: 1,
+      });
+      map.addControl(new deck.MapboxOverlay({ interleaved: true, layers: [flightLayer] }));
+    }
   }
 
   async function initMap() {
     if (typeof mapboxgl === "undefined" || !window.WAIG.mapboxToken) return;
 
     mapboxgl.accessToken = window.WAIG.mapboxToken;
+    // Flat Mercator, not globe - deck.gl's ArcLayer (used below for elevated
+    // flight arcs) only interleaves correctly with Mapbox in Mercator mode.
     const map = new mapboxgl.Map({
       container: "map-canvas",
       style: "mapbox://styles/mapbox/light-v11",
       center: [10, 25],
       zoom: 1.3,
-      projection: "globe",
     });
     window.WAIG_MAP = map;
-
-    // Atmosphere glow around the globe's edge - colors picked to match the
-    // light, warm map-panel background rather than Mapbox's default dark sky.
-    map.on("style.load", () => {
-      map.setFog({
-        color: "rgb(255, 249, 239)",
-        "high-color": "rgb(195, 233, 247)",
-        "horizon-blend": 0.03,
-        "space-color": "rgb(243, 233, 216)",
-        "star-intensity": 0,
-      });
-    });
 
     let located = [];
     try {
